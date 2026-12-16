@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
 
 permissions:
   contents: write
@@ -12,8 +18,20 @@ jobs:
   build-and-release:
     runs-on: ubuntu-latest
     steps:
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -29,10 +47,11 @@ jobs:
           mkdir -p dist/stage
           cp -r fabric_to_bedrock run_gui.bat README.md LICENSE CHANGELOG.md pyproject.toml dist/stage/
           cd dist/stage
-          zip -r "../fabric-to-bedrock-${GITHUB_REF_NAME}-portable.zip" .
+          zip -r "../fabric-to-bedrock-${{ steps.meta.outputs.tag }}-portable.zip" .
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
-          files: dist/fabric-to-bedrock-${{ github.ref_name }}-portable.zip
+          files: dist/fabric-to-bedrock-${{ steps.meta.outputs.tag }}-portable.zip
