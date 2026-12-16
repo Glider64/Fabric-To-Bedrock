@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+bedrock_output/
+modrinth_downloads/
+FabricToBedrockOutput/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
