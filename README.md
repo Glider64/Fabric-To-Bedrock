@@ -23,6 +23,13 @@ An open-source, zero-dependency Python desktop GUI & CLI tool that analyzes Java
      python -m fabric_to_bedrock gui
      ```
 
+## Key Features
+- **Full Fabric Asset Pipeline (`.mcpack`):** Converts PNG textures, animated `.png.mcmeta` flipbooks (`flipbook_textures.json`), item/block model `parent` inheritance, `blockstates/*.json`, custom block geometry (`.geo.json`), entity resource stubs, `lang/*.json` (including `entity.*`), and `sounds.json` + `.ogg` audio.
+- **Nested Jar-in-Jar (JiJ) Extraction:** Automatically extracts bundled assets/data from `META-INF/jars/*.jar` sub-mods.
+- **Geyser + Floodgate Output:** Produces `geyser_mappings/<modid>_mappings.json`, `geyser_custom_items_v2.json`, `server_deployment_checklist.md`, and a starter Floodgate/Cumulus `bedrock_bridge_template/` whenever mods use Java `Screen` GUIs or `CustomPayload` packets.
+- **Standalone `.mcaddon` Mode:** Exports Bedrock items (with smart handheld/armor/food component inference), blocks (with light emission inference), entities, block loot tables, and 8 recipe types (shaped, shapeless, smelting, blasting, smoking, campfire, stonecutting, smithing).
+- **Direct Modrinth Integration:** Search Fabric mods, resolve URLs/slugs with SHA-512 verification, and import `.mrpack` modpacks.
+
 ---
 
 ## Step-by-Step Guide: Desktop GUI

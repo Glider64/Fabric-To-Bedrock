@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import struct
 import zipfile
@@ -224,6 +225,7 @@ def _classify_compatibility(
 
     warnings: list[str] = []
     notes: list[str] = []
+    recommendations: list[str] = []
 
     has_assets = bool(item_models or block_models or textures)
     env = metadata.environment.lower().strip()
@@ -232,6 +234,9 @@ def _classify_compatibility(
         tier = CompatibilityTier.CLIENT_ONLY_UNSUPPORTED
         warnings.append(
             "Mod declares environment='client' only. Bedrock clients cannot run Java client mods."
+        )
+        recommendations.append(
+            "Do not install on a dedicated Fabric server; Java players may keep it client-side while Bedrock players join normally."
         )
     elif env == "server" or (
         not has_assets
@@ -249,12 +254,12 @@ def _classify_compatibility(
     elif has_assets and not has_screens and not has_renderers and not registers_entities:
         tier = CompatibilityTier.ASSETS_CONVERTIBLE
         notes.append(
-            "Mod assets (textures/models/lang/sounds) can be exported to a Bedrock .mcpack for Geyser."
+            "Mod assets (textures/models/animations/lang/sounds) export to a Bedrock .mcpack for Geyser."
         )
     else:
         tier = CompatibilityTier.PARTIAL_CUSTOM_LOGIC
         notes.append(
-            "Server logic runs on Fabric, and static assets can be exported, but Java client features need manual/plugin bridges."
+            "Server logic runs on Fabric, and static assets/recipes/entities export to Bedrock, but Java client UI/render code needs bridges."
         )
 
     if client_mixins > 0:
@@ -265,17 +270,29 @@ def _classify_compatibility(
         warnings.append(
             "Uses custom Java Screen/GUI classes; Bedrock players need server-side chest GUIs or Floodgate Cumulus Forms."
         )
+        recommendations.append(
+            "Use the generated bedrock_bridge_template/ (Floodgate + Cumulus Form) or server-side container GUIs for Bedrock players."
+        )
     if has_renderers:
         warnings.append(
             "Uses custom Java renderers/shaders/GeckoLib; custom 3D animations or shaders will not convert automatically."
+        )
+        recommendations.append(
+            "Pair with GeyserMC Hydraulic on the server or provide custom Bedrock .geo.json/.animation.json in the resource pack."
         )
     if has_networking:
         warnings.append(
             "Uses custom Fabric networking packets (CustomPayload); Bedrock clients will ignore custom mod packets."
         )
+        recommendations.append(
+            "Trigger actions via server commands, vanilla container clicks, or Floodgate Forms instead of CustomPayload packets."
+        )
     if registers_entities:
         warnings.append(
             "Registers custom entity types; Geyser requires custom entity mappings/behavior definitions to display them on Bedrock."
+        )
+        recommendations.append(
+            "Review generated entity stubs in resource_pack/entity/ and geyser_mappings/*_mappings.json (or map to vanilla fallback entities)."
         )
     if has_geyser:
         notes.append("References Geyser or Floodgate APIs directly.")
@@ -298,12 +315,58 @@ def _classify_compatibility(
         registers_entities=registers_entities,
         warnings=warnings,
         notes=notes,
+        recommendations=recommendations,
         detected_signals=sorted(signals),
     )
 
 
+def _scan_archive_entries(
+    zf: zipfile.ZipFile,
+    item_models: set[str],
+    block_models: set[str],
+    blockstates: set[str],
+    textures: set[str],
+    mcmeta_files: set[str],
+    lang_files: set[str],
+    recipe_files: set[str],
+    loot_table_files: set[str],
+    sound_files: set[str],
+    signals: set[str],
+    scan_classes: bool = True,
+) -> int:
+    class_count = 0
+    for entry in zf.namelist():
+        lower = entry.lower()
+        if scan_classes and lower.endswith(".class"):
+            class_count += 1
+            cp_strings = extract_class_utf8_strings(zf.read(entry))
+            joined = "\n".join(cp_strings)
+            for signal_name, patterns in _SIGNAL_PATTERNS.items():
+                if any(pat in joined for pat in patterns):
+                    signals.add(signal_name)
+        elif "/models/item/" in lower and lower.endswith(".json"):
+            item_models.add(entry)
+        elif "/models/block/" in lower and lower.endswith(".json"):
+            block_models.add(entry)
+        elif "/blockstates/" in lower and lower.endswith(".json"):
+            blockstates.add(entry)
+        elif "/textures/" in lower and lower.endswith(".png"):
+            textures.add(entry)
+        elif "/textures/" in lower and lower.endswith(".png.mcmeta"):
+            mcmeta_files.add(entry)
+        elif "/lang/" in lower and lower.endswith(".json"):
+            lang_files.add(entry)
+        elif ("/recipes/" in lower or "/recipe/" in lower) and lower.endswith(".json"):
+            recipe_files.add(entry)
+        elif ("/loot_tables/blocks/" in lower or "/loot_table/blocks/" in lower) and lower.endswith(".json"):
+            loot_table_files.add(entry)
+        elif "/sounds/" in lower and lower.endswith(".ogg"):
+            sound_files.add(entry)
+    return class_count
+
+
 def analyze_fabric_jar(jar_path: Path) -> ModAnalysis:
-    """Inspect a Fabric .jar archive and return metadata, asset inventory, and compatibility findings."""
+    """Inspect a Fabric .jar archive (including nested JiJ assets) and return compatibility findings."""
     jar_path = Path(jar_path)
     with zipfile.ZipFile(jar_path, "r") as zf:
         names = zf.namelist()
@@ -327,39 +390,56 @@ def analyze_fabric_jar(jar_path: Path) -> ModAnalysis:
 
         client_mixins, common_mixins, server_mixins = _inspect_mixins(zf, metadata.mixin_configs)
 
-        item_models: list[str] = []
-        block_models: list[str] = []
-        textures: list[str] = []
-        lang_files: list[str] = []
-        recipe_files: list[str] = []
-        sound_files: list[str] = []
-        nested_jars: list[str] = []
-        class_count = 0
+        item_models: set[str] = set()
+        block_models: set[str] = set()
+        blockstates: set[str] = set()
+        textures: set[str] = set()
+        mcmeta_files: set[str] = set()
+        lang_files: set[str] = set()
+        recipe_files: set[str] = set()
+        loot_table_files: set[str] = set()
+        sound_files: set[str] = set()
+        nested_jars = sorted(
+            e for e in names if e.lower().startswith("meta-inf/jars/") and e.lower().endswith(".jar")
+        )
         signals: set[str] = set()
 
-        for entry in names:
-            lower = entry.lower()
-            if lower.endswith(".class"):
-                class_count += 1
-                cp_strings = extract_class_utf8_strings(zf.read(entry))
-                joined = "\n".join(cp_strings)
-                for signal_name, patterns in _SIGNAL_PATTERNS.items():
-                    if any(pat in joined for pat in patterns):
-                        signals.add(signal_name)
-            elif "/models/item/" in lower and lower.endswith(".json"):
-                item_models.append(entry)
-            elif "/models/block/" in lower and lower.endswith(".json"):
-                block_models.append(entry)
-            elif "/textures/" in lower and lower.endswith(".png"):
-                textures.append(entry)
-            elif "/lang/" in lower and lower.endswith(".json"):
-                lang_files.append(entry)
-            elif ("/recipes/" in lower or "/recipe/" in lower) and lower.endswith(".json"):
-                recipe_files.append(entry)
-            elif "/sounds/" in lower and lower.endswith(".ogg"):
-                sound_files.append(entry)
-            elif lower.startswith("meta-inf/jars/") and lower.endswith(".jar"):
-                nested_jars.append(entry)
+        class_count = _scan_archive_entries(
+            zf=zf,
+            item_models=item_models,
+            block_models=block_models,
+            blockstates=blockstates,
+            textures=textures,
+            mcmeta_files=mcmeta_files,
+            lang_files=lang_files,
+            recipe_files=recipe_files,
+            loot_table_files=loot_table_files,
+            sound_files=sound_files,
+            signals=signals,
+            scan_classes=True,
+        )
+
+        # Also inspect nested Fabric JARs for bundled assets/data
+        for nj in nested_jars:
+            try:
+                with zipfile.ZipFile(io.BytesIO(zf.read(nj)), "r") as nzf:
+                    if "fabric.mod.json" in nzf.namelist():
+                        _scan_archive_entries(
+                            zf=nzf,
+                            item_models=item_models,
+                            block_models=block_models,
+                            blockstates=blockstates,
+                            textures=textures,
+                            mcmeta_files=mcmeta_files,
+                            lang_files=lang_files,
+                            recipe_files=recipe_files,
+                            loot_table_files=loot_table_files,
+                            sound_files=sound_files,
+                            signals=signals,
+                            scan_classes=False,
+                        )
+            except zipfile.BadZipFile:
+                continue
 
         findings = _classify_compatibility(
             metadata=metadata,
@@ -367,9 +447,9 @@ def analyze_fabric_jar(jar_path: Path) -> ModAnalysis:
             common_mixins=common_mixins,
             server_mixins=server_mixins,
             signals=signals,
-            item_models=item_models,
-            block_models=block_models,
-            textures=textures,
+            item_models=sorted(item_models),
+            block_models=sorted(block_models),
+            textures=sorted(textures),
         )
 
         return ModAnalysis(
@@ -378,10 +458,13 @@ def analyze_fabric_jar(jar_path: Path) -> ModAnalysis:
             findings=findings,
             item_models=sorted(item_models),
             block_models=sorted(block_models),
+            blockstates=sorted(blockstates),
             textures=sorted(textures),
+            mcmeta_files=sorted(mcmeta_files),
             lang_files=sorted(lang_files),
             recipe_files=sorted(recipe_files),
+            loot_table_files=sorted(loot_table_files),
             sound_files=sorted(sound_files),
             class_count=class_count,
-            nested_jars=sorted(nested_jars),
+            nested_jars=nested_jars,
         )

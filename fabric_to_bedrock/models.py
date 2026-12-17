@@ -49,6 +49,7 @@ class CompatibilityFindings:
     registers_entities: bool = False
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    recommendations: list[str] = field(default_factory=list)
     detected_signals: list[str] = field(default_factory=list)
 
 
@@ -59,9 +60,12 @@ class ModAnalysis:
     findings: CompatibilityFindings
     item_models: list[str] = field(default_factory=list)
     block_models: list[str] = field(default_factory=list)
+    blockstates: list[str] = field(default_factory=list)
     textures: list[str] = field(default_factory=list)
+    mcmeta_files: list[str] = field(default_factory=list)
     lang_files: list[str] = field(default_factory=list)
     recipe_files: list[str] = field(default_factory=list)
+    loot_table_files: list[str] = field(default_factory=list)
     sound_files: list[str] = field(default_factory=list)
     class_count: int = 0
     nested_jars: list[str] = field(default_factory=list)
@@ -73,13 +77,17 @@ class ConversionResult:
     mcpack_path: Path | None = None
     mcaddon_path: Path | None = None
     geyser_mappings_dir: Path | None = None
+    bridge_dir: Path | None = None
     report_markdown_path: Path | None = None
     report_json_path: Path | None = None
     converted_items: int = 0
     converted_blocks: int = 0
     converted_textures: int = 0
+    converted_animations: int = 0
     converted_geometries: int = 0
+    converted_entities: int = 0
     converted_sounds: int = 0
     converted_recipes: int = 0
+    converted_loot_tables: int = 0
     analyses: list[ModAnalysis] = field(default_factory=list)
     logs: list[str] = field(default_factory=list)

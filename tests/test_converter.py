@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import struct
 import tempfile
@@ -299,6 +300,146 @@ class FabricToBedrockTests(unittest.TestCase):
 
                 shaped = json.loads(zf.read("behavior_pack/recipes/rubycraft_ruby_sword.json"))
                 self.assertEqual(shaped["minecraft:recipe_shaped"]["result"]["item"], "rubycraft:ruby_sword")
+
+    def test_advanced_conversion_features(self) -> None:
+        def _png_header(w: int, h: int) -> bytes:
+            return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h) + b"\x08\x06\x00\x00\x00"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            mod_jar = tmp_path / "advmod.jar"
+            sub_buf = io.BytesIO()
+            with zipfile.ZipFile(sub_buf, "w") as szf:
+                szf.writestr("fabric.mod.json", json.dumps({"schemaVersion": 1, "id": "advsub", "version": "1.0.0"}))
+                szf.writestr("assets/advsub/textures/item/sub_apple.png", _png_header(16, 16))
+                szf.writestr(
+                    "assets/advsub/models/item/sub_apple.json",
+                    json.dumps({"textures": {"layer0": "advsub:item/sub_apple"}}),
+                )
+
+            with zipfile.ZipFile(mod_jar, "w") as zf:
+                zf.writestr(
+                    "fabric.mod.json",
+                    json.dumps(
+                        {
+                            "schemaVersion": 1,
+                            "id": "advmod",
+                            "version": "1.0.0",
+                            "name": "Advanced Mod",
+                            "environment": "*",
+                            "entrypoints": {"main": ["com.example.advmod.Main"]},
+                        }
+                    ),
+                )
+                zf.writestr(
+                    "com/example/advmod/Main.class",
+                    _build_synthetic_class_bytes(
+                        ["net/minecraft/client/gui/screens/Screen", "Registries.ENTITY_TYPE"]
+                    ),
+                )
+                zf.writestr("META-INF/jars/advsub.jar", sub_buf.getvalue())
+                zf.writestr("assets/advmod/textures/block/glow_lamp.png", _png_header(16, 64))
+                zf.writestr(
+                    "assets/advmod/textures/block/glow_lamp.png.mcmeta",
+                    json.dumps({"animation": {"frametime": 4}}),
+                )
+                zf.writestr("assets/advmod/textures/item/ruby_helmet.png", _png_header(16, 16))
+                zf.writestr("assets/advmod/textures/entity/ruby_golem.png", _png_header(64, 64))
+                zf.writestr(
+                    "assets/advmod/models/block/base_cube.json",
+                    json.dumps(
+                        {
+                            "textures": {"all": "advmod:block/glow_lamp"},
+                            "elements": [{"from": [0, 0, 0], "to": [16, 16, 16]}],
+                        }
+                    ),
+                )
+                zf.writestr(
+                    "assets/advmod/models/block/lamp_variant.json",
+                    json.dumps({"parent": "advmod:block/base_cube"}),
+                )
+                zf.writestr(
+                    "assets/advmod/blockstates/glow_lamp.json",
+                    json.dumps({"variants": {"": {"model": "advmod:block/lamp_variant"}}}),
+                )
+                zf.writestr(
+                    "assets/advmod/models/item/ruby_helmet.json",
+                    json.dumps({"textures": {"layer0": "advmod:item/ruby_helmet"}}),
+                )
+                zf.writestr(
+                    "assets/advmod/lang/en_us.json",
+                    json.dumps({"entity.advmod.ruby_golem": "Ruby Golem"}),
+                )
+                zf.writestr(
+                    "data/advmod/recipe/smelt_ruby.json",
+                    json.dumps(
+                        {
+                            "type": "minecraft:smelting",
+                            "ingredient": {"item": "advmod:raw_ruby"},
+                            "result": {"id": "advmod:ruby"},
+                        }
+                    ),
+                )
+                zf.writestr(
+                    "data/advmod/recipe/smith_helmet.json",
+                    json.dumps(
+                        {
+                            "type": "minecraft:smithing_transform",
+                            "template": "minecraft:netherite_upgrade_smithing_template",
+                            "base": "minecraft:diamond_helmet",
+                            "addition": "advmod:ruby",
+                            "result": {"id": "advmod:ruby_helmet"},
+                        }
+                    ),
+                )
+                zf.writestr(
+                    "data/advmod/loot_table/blocks/glow_lamp.json",
+                    json.dumps(
+                        {
+                            "type": "minecraft:block",
+                            "pools": [
+                                {"rolls": 1, "entries": [{"type": "minecraft:item", "name": "advmod:glow_lamp"}]}
+                            ],
+                        }
+                    ),
+                )
+
+            out_dir = tmp_path / "adv_out"
+            res = convert_fabric_mods(
+                jar_paths=[mod_jar],
+                output_dir=out_dir,
+                mode=ConversionMode.STANDALONE_MCADDON,
+                pack_name="AdvPack",
+            )
+
+            self.assertEqual(res.converted_animations, 1)
+            self.assertEqual(res.converted_entities, 1)
+            self.assertEqual(res.converted_recipes, 2)
+            self.assertEqual(res.converted_loot_tables, 1)
+            self.assertIsNotNone(res.bridge_dir)
+            self.assertTrue((out_dir / "bedrock_bridge_template" / "BedrockCompatBridge.java").exists())
+            self.assertTrue((out_dir / "server_deployment_checklist.md").exists())
+            self.assertTrue((out_dir / "geyser_mappings" / "geyser_custom_items_v2.json").exists())
+
+            assert res.mcaddon_path is not None
+            with zipfile.ZipFile(res.mcaddon_path, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("resource_pack/textures/flipbook_textures.json", names)
+                self.assertIn("resource_pack/entity/advmod_ruby_golem.entity.json", names)
+                self.assertIn("resource_pack/textures/advsub/item/sub_apple.png", names)
+                self.assertIn("behavior_pack/entities/advmod_ruby_golem.json", names)
+                self.assertIn("behavior_pack/loot_tables/blocks/advmod_glow_lamp.json", names)
+                self.assertIn("behavior_pack/recipes/advmod_smelt_ruby.json", names)
+                self.assertIn("behavior_pack/recipes/advmod_smith_helmet.json", names)
+
+                helmet = json.loads(zf.read("behavior_pack/items/advmod_ruby_helmet.json"))
+                self.assertEqual(helmet["minecraft:item"]["components"]["minecraft:wearable"]["slot"], "slot.armor.head")
+
+                apple = json.loads(zf.read("behavior_pack/items/advmod_sub_apple.json"))
+                self.assertIn("minecraft:food", apple["minecraft:item"]["components"])
+
+                lamp = json.loads(zf.read("behavior_pack/blocks/advmod_glow_lamp.json"))
+                self.assertEqual(lamp["minecraft:block"]["components"]["minecraft:light_emission"], 12)
 
 
 if __name__ == "__main__":

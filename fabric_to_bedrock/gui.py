@@ -447,7 +447,14 @@ class FabricToBedrockApp:
             command=self._open_report,
             state="disabled",
         )
-        self.open_report_btn.pack(side="left")
+        self.open_report_btn.pack(side="left", padx=(0, 8))
+        self.open_checklist_btn = ttk.Button(
+            action_frame,
+            text="Open Checklist",
+            command=self._open_checklist,
+            state="disabled",
+        )
+        self.open_checklist_btn.pack(side="left")
 
         self.progress = ttk.Progressbar(action_frame, mode="indeterminate", length=140)
         self.progress.pack(side="right", padx=(10, 0))
@@ -504,6 +511,7 @@ class FabricToBedrockApp:
         self.inspector_text.tag_configure("heading", foreground="#93C5FD", font=("Segoe UI", 10, "bold"))
         self.inspector_text.tag_configure("warn", foreground="#FBBF24")
         self.inspector_text.tag_configure("note", foreground="#4ADE80")
+        self.inspector_text.tag_configure("fix", foreground="#38BDF8")
         self.inspector_text.pack(fill="both", expand=True)
         notebook.add(inspector_tab, text="Mod Inspector")
 
@@ -680,6 +688,12 @@ class FabricToBedrockApp:
         if self.last_result and self.last_result.report_markdown_path and os.name == "nt":
             os.startfile(self.last_result.report_markdown_path)  # type: ignore[attr-defined]
 
+    def _open_checklist(self) -> None:
+        if self.last_result and os.name == "nt":
+            checklist = self.last_result.output_dir / "server_deployment_checklist.md"
+            if checklist.exists():
+                os.startfile(checklist)  # type: ignore[attr-defined]
+
     def _populate_tree(self, analyses: list[ModAnalysis]) -> None:
         for item in self.tree.get_children():
             self.tree.delete(item)
@@ -727,15 +741,21 @@ class FabricToBedrockApp:
         )
         self.inspector_text.insert(
             "end",
-            f"Assets: {len(a.textures)} textures, {len(a.item_models)} items, "
-            f"{len(a.block_models)} blocks, {len(a.sound_files)} sounds, {len(a.recipe_files)} recipes\n\n",
+            f"Assets: {len(a.textures)} textures ({len(a.mcmeta_files)} animated), "
+            f"{len(a.item_models)} items, {len(a.block_models)} block models, "
+            f"{len(a.blockstates)} blockstates, {len(a.sound_files)} sounds, "
+            f"{len(a.recipe_files)} recipes, {len(a.loot_table_files)} loot tables\n\n",
         )
         if a.findings.notes:
             for note in a.findings.notes:
-                self.inspector_text.insert("end", f"  [OK] {note}\n", "note")
+                self.inspector_text.insert("end", f"  [OK]  {note}\n", "note")
         if a.findings.warnings:
             for warn in a.findings.warnings:
-                self.inspector_text.insert("end", f"  [!]  {warn}\n", "warn")
+                self.inspector_text.insert("end", f"  [!]   {warn}\n", "warn")
+        if a.findings.recommendations:
+            self.inspector_text.insert("end", "\nRecommended Fixes / Bridges:\n", "heading")
+            for rec in a.findings.recommendations:
+                self.inspector_text.insert("end", f"  [FIX] {rec}\n", "fix")
         self.inspector_text.configure(state="disabled")
 
     def _on_select_mod(self, _event: object) -> None:
@@ -831,17 +851,23 @@ class FabricToBedrockApp:
                     if res.report_markdown_path:
                         self._append_log(f"Report saved: {res.report_markdown_path}")
                         self.open_report_btn.configure(state="normal")
+                    if (res.output_dir / "server_deployment_checklist.md").exists():
+                        self.open_checklist_btn.configure(state="normal")
+                    if res.bridge_dir:
+                        self._append_log(f"Floodgate/Cumulus bridge template: {res.bridge_dir}")
                     self.stats_badge_var.set(
-                        f"Mods: {len(res.analyses)} | Tex: {res.converted_textures} | "
-                        f"Items: {res.converted_items} | Blocks: {res.converted_blocks}"
+                        f"Mods: {len(res.analyses)} | Tex: {res.converted_textures} "
+                        f"(Anim: {res.converted_animations}) | Items: {res.converted_items} | "
+                        f"Blocks: {res.converted_blocks} | Entities: {res.converted_entities}"
                     )
                     self.status_var.set("Conversion complete!")
                     self._set_busy(False)
                     messagebox.showinfo(
                         "Conversion Complete",
                         f"Finished converting {len(res.analyses)} mod(s).\n"
-                        f"Textures: {res.converted_textures}, Items: {res.converted_items}, "
-                        f"Blocks: {res.converted_blocks}, Recipes: {res.converted_recipes}\n\n"
+                        f"Textures: {res.converted_textures} (Animated: {res.converted_animations})\n"
+                        f"Items: {res.converted_items}, Blocks: {res.converted_blocks}, Entities: {res.converted_entities}\n"
+                        f"Recipes: {res.converted_recipes}, Loot Tables: {res.converted_loot_tables}\n\n"
                         f"Output: {res.output_dir}",
                     )
                 elif kind == "jars_added":

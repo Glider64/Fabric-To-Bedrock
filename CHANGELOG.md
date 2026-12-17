@@ -2,6 +2,18 @@
 
 All notable changes to **Fabric-to-Bedrock Studio** will be documented in this file.
 
+## [v0.2.0] - 2026-12-17
+
+### Added
+- **Animated Textures (`flipbook_textures.json`)**: Parses `.png.mcmeta` animation timings and PNG IHDR dimensions to generate Bedrock flipbooks.
+- **Model `parent` Inheritance & `blockstates/` Resolution**: Resolves parent models, inherits textures/elements, detects `handheld` items, and discovers variant/multipart block models.
+- **Nested Jar-in-Jar (JiJ) Extraction**: Automatically extracts bundled assets and data from `META-INF/jars/*.jar` sub-mods.
+- **Entity Resource & Behavior Stubs**: Generates Bedrock `entity/*.entity.json`, `render_controllers/`, and behavior entity stubs from entity textures & `entity.*` translations.
+- **Expanded Recipes & Block Loot Tables**: Supports smelting, blasting, smoking, campfire cooking, stonecutting, smithing transform, and block loot table conversion in `.mcaddon` mode.
+- **Smart Item & Block Components**: Infers `hand_equipped`, `wearable` armor slots, `food`, and `light_emission` components.
+- **Geyser v2 Mappings, Floodgate Bridge & Server Checklist**: Generates `geyser_custom_items_v2.json`, starter `bedrock_bridge_template/BedrockCompatBridge.java` (Floodgate + Cumulus Form), and `server_deployment_checklist.md`.
+- **GUI Enhancements**: Added fix recommendations in Mod Inspector, **Open Checklist** button, and detailed conversion stats.
+
 ## [v0.1.0] - 2026-12-16
 
 ### Added
